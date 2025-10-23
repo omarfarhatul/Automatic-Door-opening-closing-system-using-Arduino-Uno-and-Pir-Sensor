@@ -1,0 +1,120 @@
+#include <Wire.h>
+#include <Adafruit_LiquidCrystal.h>
+#include <Servo.h>
+
+// --- Object declaration ---
+Adafruit_LiquidCrystal lcd(0); // I2C LCD (address 0 or 0x27 depending on module)
+Servo servoDoor;
+
+// --- Pin configuration ---
+int pirPin = 3;       // PIR Sensor Signal pin
+int greenLed = 9;     // Green LED (Door Open indicator)
+int redLed = 10;      // Red LED (Door Closed indicator)
+int buzzerPin = 11;   // Buzzer pin
+int servoPin = 6;     // Servo motor pin
+
+// --- State variables ---
+bool doorOpen = false;
+bool motionHandled = false; // Prevent retrigger while PIR HIGH
+int openCount = 0;
+int closeCount = 0;
+unsigned long doorOpenTime = 0;
+
+void setup() {
+  pinMode(pirPin, INPUT);
+  pinMode(greenLed, OUTPUT);
+  pinMode(redLed, OUTPUT);
+  pinMode(buzzerPin, OUTPUT);
+
+  servoDoor.attach(servoPin);
+  servoDoor.write(0); // Initially closed position
+
+  digitalWrite(greenLed, LOW);
+  digitalWrite(redLed, HIGH);
+
+  lcd.begin(16, 2);
+  lcd.setBacklight(HIGH);
+
+  Serial.begin(9600);
+  lcd.print("Auto Door System");
+  delay(1500);
+  lcd.clear();
+}
+
+void loop() {
+  int motion = digitalRead(pirPin);
+
+  // --- Motion detected: Open the door ---
+  if (motion == HIGH && !doorOpen && !motionHandled) {
+    motionHandled = true;
+    doorOpen = true;
+    openCount++;
+    doorOpenTime = millis();
+
+    servoDoor.write(90); // Open door
+    digitalWrite(greenLed, HIGH);
+    digitalWrite(redLed, LOW);
+    tone(buzzerPin, 1000, 300);
+
+    // Display info
+    unsigned long seconds = millis() / 1000;
+    int h = seconds / 3600;
+    int m = (seconds % 3600) / 60;
+    int s = seconds % 60;
+
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("Door: OPENED");
+    lcd.setCursor(0, 1);
+    lcd.print("At ");
+    if (h < 10) lcd.print('0');
+    lcd.print(h); lcd.print(':');
+    if (m < 10) lcd.print('0');
+    lcd.print(m); lcd.print(':');
+    if (s < 10) lcd.print('0');
+    lcd.print(s);
+    lcd.print(" OC:");
+    lcd.print(openCount);
+
+    Serial.println("Door OPENED");
+  }
+
+  // --- Auto close door after 5 seconds ---
+  if (doorOpen && millis() - doorOpenTime >= 5000) {
+    doorOpen = false;
+    closeCount++;
+
+    servoDoor.write(0); // Close door
+    digitalWrite(greenLed, LOW);
+    digitalWrite(redLed, HIGH);
+    tone(buzzerPin, 700, 200);
+
+    unsigned long seconds = millis() / 1000;
+    int h = seconds / 3600;
+    int m = (seconds % 3600) / 60;
+    int s = seconds % 60;
+
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("Door: CLOSED");
+    lcd.setCursor(0, 1);
+    lcd.print("At ");
+    if (h < 10) lcd.print('0');
+    lcd.print(h); lcd.print(':');
+    if (m < 10) lcd.print('0');
+    lcd.print(m); lcd.print(':');
+    if (s < 10) lcd.print('0');
+    lcd.print(s);
+    lcd.print(" CC:");
+    lcd.print(closeCount);
+
+    Serial.println("Door CLOSED");
+  }
+
+  // --- Wait until PIR sensor goes LOW before next detection ---
+  if (motion == LOW) {
+    motionHandled = false;
+  }
+
+  delay(100);
+}
